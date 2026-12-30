@@ -1,0 +1,192 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[margin=28mm]{geometry}
+\usepackage{isabelle,isabellesym}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\urlstyle{rm}
+\isabellestyle{it}
+\begin{document}
+\title{Integer Constant-Product Automated Market Makers: Rounding and Liquidity}
+\author{Arthur Freitas Ramos}
+\maketitle
+\begin{abstract}
+We formalize the natural-number arithmetic of constant-product automated
+market makers, isolating integer rounding from implementation-specific
+accounting. A parameterized reserve transition system treats swaps and
+proportional liquidity updates. We characterize the exact swap product
+slack and the modular rounding errors of share minting and redemption.
+We prove that each reserve-per-share ratio is nondecreasing under
+proportional liquidity updates and bound its accumulated error. For
+finite sequences without intervening operations, splitting redemptions
+or same-direction fee-free swaps cannot increase total payout, and the
+integer shortfall is less than the number of nonzero steps. Splitting
+minting cannot decrease deposit cost. An accounting
+instantiation illustrates validity, conservation, payout bounds and
+finite-trace normalized reserve product monotonicity. The development
+concerns mathematical reference semantics, not compiled code or blockchain
+execution.
+\end{abstract}
+\section{Specification and relation to prior work}
+As a worked application, we model the integer reference semantics of
+the Rattlesnake SWAP constant-product market maker~\cite{rattlesnake}.
+Its original specification uses natural-number arithmetic with explicit
+floor and ceiling division. In this formalization fees and the initial
+deposit are denominated in the first reserve asset. Liquidity changes
+affect both reserves and the counted supply. A positive difference
+between counted supply and circulating shares prevents withdrawing the
+entire reserve by redeeming all circulating shares. For swaps, the
+maximum-output expression is the integer floor of the constant-product
+quotation before any fees.
+The nearest AFP entry, focused on concentrated liquidity
+market making~\cite{clmm}, models real-valued operations on a grid. The
+integer reference system instead addresses rounding, asset accounting,
+and share changes for a single pool, with neither grids nor price
+ranges. Related AMM economics have been formalized in Lean~\cite{amm}.
+Nielsen, Annenkov and Spitters formalize the safety of interacting
+Dexter2 smart contracts in Coq~\cite{dexter}; Dave, Sj\"{o}berg and Sun
+verify an AMM price oracle and a bound on manipulation costs
+using DeepSEA~\cite{priceoracle}. Our work instead concerns the
+arithmetic of one reference transition system with integer rounding,
+without a contract implementation or oracle-manipulation theorem.
+
+We build on Isabelle/HOL's existing arithmetic, record, option,
+and list theories rather than creating a duplicate algebra or execution
+framework.
+\section{Model boundaries}
+An unsuccessful instruction produces no new pool state. This models
+refusal at the level of a single abstract transition only; it does not
+establish transaction rollback or authentication of token holders or
+fee recipients. A transfer to the underlying pool is itself an
+instruction in this simplified system. The generic reserve model uses unbounded natural numbers. The worked accounting instantiation additionally bounds account holdings and supply by $2^{64}$. There is no machine-word overflow
+semantics or bytecode refinement theorem in this development.
+
+\section{Main checked properties of the accounting instantiation}
+All nine successful operations of the worked accounting instantiation on a valid open pool preserve validity and
+exactly conserve the actual asset holdings, after accounting for the
+inputs and payouts of the accepted instruction. Refused instructions
+are represented by the identity state transformation. A separate
+accumulated ledger extends conservation to any finite trace, including
+refusals. The arithmetic square-root algorithm is proved correct for
+opening, and the resulting supply fits the specified integer range.
+
+If $X,Y$ denote the reserves and $S$ denotes the counted share supply,
+then every transition from a valid state satisfies
+\[
+  XY(S')^2\ \leq\ X'Y'S^2.
+\]
+Positive supply makes this exactly equivalent to the corresponding
+order of normalized reserve values over the reals. For swaps the
+inequality follows from the quotient bound of integer division; for
+additions and removals each side independently benefits from rounding
+towards the pool. Separate theorems show upper bounds on every payout,
+exact proportional withdrawal under the abstract eligibility
+conditions, and redemption of a finite sequence of outstanding shares.
+An immediate proportional addition and removal of the new shares
+cannot pay more on either side than their rounded-up cost.
+
+The numeric results also bound all stored values and payouts and the
+buy fee numerators, with the latter relying on each fee rate being at
+most 1,000 basis points. These are arithmetic bounds rather than a
+proof of machine-word execution. The synthetic lifecycle and the
+published trade-amount fixtures check exact outputs and rejection
+boundaries with Isabelle's numeral simplification. The upstream
+compute-unit measurements are not part of the verified claims.
+
+
+\section{Exact rounding slack and reusable arithmetic}
+The bounded root algorithm agrees with the existing Isabelle/HOL
+\texttt{floor\_sqrt} in \texttt{HOL-Library.Discrete\_Functions}.
+For reserves $R>0$ and counted supply $S>0$, funding $d$ units of a
+reserve supports precisely the share quantities satisfying
+\[
+ \left\lceil \frac{Rm}{S}\right\rceil \leq d
+ \quad\Longleftrightarrow\quad m\leq
+ \left\lfloor\frac{Sd}{R}\right\rfloor.
+\]
+Thus the minimum of the two candidate quotients is the greatest
+fundable share quantity, before applying the instruction's additional
+range and minimum guards. The arithmetic root theorem and the
+fundability characterization state this without machine semantics.
+
+The cross-product slack for one reserve on an addition or withdrawal
+can be made exact. Write $\delta=Rm\bmod S$ and
+$D=SR'-S'R$. For addition, $D=0$ if $\delta=0$ and
+$D=S-\delta$ otherwise. For a withdrawal $m<S$, $D=\delta$.
+In either case the slack lies in $[0,S)$ and vanishes exactly when
+$S$ divides $Rm$. The rounding theory includes concrete zero and
+positive slacks and tests the first successful opening at the locked
+share threshold.
+
+\section{General reserve mathematics}
+The abstract pool state is the triple of positive reserves and counted
+share supply $(X,Y,S)$; the minimum supply is a parameter rather than a
+protocol-specific constant. The generic executable transitions admit
+integer swaps and proportional mint/redemption, and are shown to
+preserve the valid states and normalized reserve product. Accounting
+constraints such as fee debts, available deposits, authorization, and
+maximum machine representable values are intentionally separate.
+The worked accounting model's successful buy, sell, add and withdrawal
+transitions project to the corresponding generic reserve transitions.
+
+For a net input $u$ and fee-free output
+$q=\lfloor Yu/(X+u)\rfloor$, the product change is exactly
+\[
+ (X+u)(Y-q)-XY=(Yu)\bmod(X+u).
+\]
+It is zero if and only if $X+u$ divides $Yu$. This identifies the
+precise integer rounding contribution, not merely its sign.
+
+For a proportional update of one reserve, the exact real ratio change is
+\[
+ \frac{R'}{S'}-\frac{R}{S}=\frac{D}{SS'}, \qquad
+ 0\leq \frac{D}{SS'}<\frac{1}{S'}.
+\]
+For any finite accepted sequence of mint and redeem operations, these
+changes telescope. The final ratio is at least the initial ratio, their
+difference is bounded by the sum of the reciprocals of the successive
+post-operation share supplies, and the upper bound is strict for a
+nonempty sequence. The ratio remains unchanged if and only if every
+step has zero modular slack.
+
+Splitting a fee-free, same-direction swap, or a proportional redemption,
+into smaller operations cannot increase the total payout compared
+with one operation of the summed size. Conversely, splitting share
+minting cannot decrease the required amount of reserve deposits.
+The precise finite-sequence bound is obtained by expressing the residual
+reserve at each step as the ceiling of a contracting rational
+rescaling. The real error introduced by each ceiling lies in $[0,1)$;
+later rescalings contract rather than enlarge prior errors. The
+composed real error is nonnegative and less than the number of
+nonzero steps. As the lump operation is also rounded upward in its
+residual reserve, the corresponding integer payout shortfall is
+strictly less than the number of nonzero steps. These comparisons
+concern isolated sequences only, with no intervening swaps, fees or
+other changes. The mint theorem is an inequality in the other direction;
+we do not assert the same shortfall bound for expanding rescalings.
+\paragraph{The principal statements.}
+{\sloppy
+\begin{itemize}
+\item \texttt{swap\_slack}, \texttt{amm\_trace}, and
+  \texttt{path\_ratio\_bound}, \texttt{path\_ratio\_equality}
+  state the general mathematical results.
+\item \texttt{rounded\_chain\_error},
+  \texttt{finite\_split\_redemption\_nonzero},
+  \texttt{finite\_split\_swap\_nonzero} and \texttt{finite\_split\_mint}
+  give the finite fragmentation bounds.
+\item \texttt{opening\_correct} and \texttt{integer\_root\_library}
+  identify the initial state and establish the exact root.
+\item \texttt{step\_accounting}, \texttt{payout\_bounds}, and
+  \texttt{eligible\_withdrawal\_minimums} give the local safety and
+  accounting theorems.
+\item \texttt{run\_value}, \texttt{trace\_conservation}, and
+  \texttt{opened\_trace\_safe} state the finite-trace guarantees.
+\item \texttt{maximum\_fundable\_shares}, \texttt{remove\_slack},
+  \texttt{ceiling\_slack\_exact} and the zero-slack equivalences
+  express the rounding structure.
+\end{itemize}}
+
+\input{session}
+\bibliographystyle{plain}
+\bibliography{root}
+\end{document}
