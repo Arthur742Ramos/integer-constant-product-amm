@@ -21,6 +21,19 @@ and liquidity operations against a single operation with the same total.
 The generic executable reserve transition system preserves positivity and
 normalized product, including finite traces with refusals.
 
+## A concrete consequence
+
+With reserves X = 1 and Y = 3, a fee-free swap of two X units pays
+two Y units. Two consecutive swaps of one X unit each pay one Y unit
+in total. The discrepancy comes entirely from integer rounding.
+
+The theorems `finite_split_swap_nonzero` and
+`finite_split_redemption_nonzero` extend this observation to arbitrary
+finite sequences: the lump payout is at least the split payout, and
+the difference is strictly smaller than the number of nonzero steps.
+These statements assume no intervening operations; swaps must be
+fee-free and in the same direction.
+
 ## Worked accounting instantiation
 
 The worked application is an independent Isabelle/HOL reference model of the natural-number
@@ -54,6 +67,20 @@ checks the requested quantity against aggregate circulating shares.
   A direct dependency on CLMM is not needed; the normalized
   reserve value is represented by cross multiplication, with no rounding
   of the inequality itself.
+* Zhang, Chen and Park (2018),
+  [Formal Specification of Constant Product Market Maker Model and Implementation](https://github.com/runtimeverification/verified-smart-contracts/blob/master/uniswap/x-y-k.pdf),
+  already analyze integer rounding and liquidity safety for Uniswap.
+  Their companion verification combines mathematical analysis and
+  symbolic bytecode execution, with a partly pen-and-paper proof.
+  Our emphasis is reusable, Isabelle-checked exact remainder identities
+  and arbitrary finite split-versus-lump payout comparisons.
+* Tranquilli and Gupta (2025),
+  [Formal State-Machine Models for Uniswap v3 Concentrated-Liquidity AMMs](https://arxiv.org/abs/2512.06203),
+  develop a discretized single-tick rounding bound and bounded TLA+
+  checks. The present development instead treats arbitrary finite
+  sequences in a single integer constant-product pool, including
+  proportional liquidity change.
+
 * Pusceddu and Bartoletti,
   [Formalizing Automated Market Makers in the Lean 4 Theorem Prover](https://doi.org/10.4230/OASIcs.FMBC.2024.5),
   gives related mechanized economic AMM theory in Lean.
