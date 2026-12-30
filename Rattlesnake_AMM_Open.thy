@@ -78,8 +78,18 @@ proof -
     hence "limit*limit \<le> ?s*?s" by (intro mult_le_mono)
     with L I(1) show False by arith
   qed
-  show ?thesis using A B D S P I Y U
-    by (auto simp: opened_def Let_def fine_def need_def; arith)
+  have X': "reserve_x p+d=a" "reserve_y p=b" "share_supply p=?s"
+    using P D by (simp_all add: opened_def Let_def)
+  have C: "circulating p+locked=share_supply p" "0<circulating p"
+    using P S by (simp_all add: opened_def Let_def)
+  have E: "need p=a" "actual_x p=a" "actual_y p=b"
+    using P D by (simp_all add: opened_def Let_def need_def)
+  have R: "0<reserve_x p" using D P by (simp add: opened_def Let_def)
+  have F: "fine p" using A B U Y C E R X' by (simp add: fine_def)
+  have SQ: "share_supply p*share_supply p\<le>reserve_x p*reserve_y p"
+    "reserve_x p*reserve_y p<(share_supply p+1)*(share_supply p+1)"
+    using I P by (simp_all add: opened_def Let_def)
+  show ?thesis using F X' C SQ by simp
 qed
 
 end

@@ -4,6 +4,12 @@ begin
 
 section \<open>Integer pool transitions\<close>
 
+text \<open>The accounting model distinguishes the mathematical reserves
+from actual asset holdings. The difference consists of a fixed deposit,
+unpaid fee obligations and amounts made available for the next operation.
+The reserve calculations instantiate the abstract integer AMM arithmetic;
+account-specific guards remain part of this worked model.\<close>
+
 record pool =
   deposit :: nat
   reserve_x :: nat
@@ -173,7 +179,10 @@ lemma swap_out_strict:
 lemma cut_net_bound:
   assumes "cuts r (net0 r p) \<le> p"
   shows "net r p + cuts r (net0 r p) \<le> p"
-  using assms by (auto simp: net_def min_def; arith)
+proof -
+  have "net r p \<le> p-cuts r (net0 r p)" by (simp add: net_def)
+  then show ?thesis using assms by arith
+qed
 
 lemma withdrawal_fraction_bound:
   fixes x n s :: nat
@@ -196,9 +205,25 @@ proof -
   have X: "x < reserve_x p" and Y: "y < reserve_y p"
     using F withdrawal_fraction_bound[OF N] remove_exact(3,4)[OF H]
     by (auto simp: fine_def)
-  show ?thesis
-    using H F X Y
-    by (auto simp: remove_liquidity_def Let_def fine_def need_def split: if_splits; arith)
+  have K: "n\<le>circulating p" using remove_exact(2)[OF H] .
+  have Q: "q=p\<lparr>reserve_x := reserve_x p-x, reserve_y := reserve_y p-y,
+       share_supply := share_supply p-n, circulating := circulating p-n,
+       actual_x := actual_x p-x, actual_y := actual_y p-y\<rparr>"
+    using H by (auto simp: remove_liquidity_def Let_def split: if_splits)
+  have B: "need p\<le>actual_x p" "reserve_y p\<le>actual_y p"
+    using F by (simp_all add: fine_def)
+  have X': "x\<le>actual_x p" using X B(1) by (simp add: need_def; arith)
+  have Y': "y\<le>actual_y p" using Y B(2) by arith
+  have E: "need q+x=need p" using Q X by (simp add: need_def; arith)
+  have AX: "actual_x q+x=actual_x p" using Q X' by simp
+  have AY: "actual_y q+y=actual_y p" using Q Y' by simp
+  have BX: "need q\<le>actual_x q" using E AX B(1) by arith
+  have BY: "reserve_y q\<le>actual_y q" using Q B(2) by simp
+  have L: "circulating q+locked\<le>share_supply q"
+    using Q K F unfolding fine_def by (simp; arith)
+  have V: "fine q" using F X Y Q BX BY L
+    by (simp add: fine_def; arith)
+  show ?thesis using V AX AY Q by simp
 qed
 
 lemma simple_operations_accounting:
@@ -207,8 +232,63 @@ lemma simple_operations_accounting:
     "\<not>(\<exists>n a b. i = Remove n a b)"
   shows "fine q \<and> actual_x q+x = actual_x p + input_x i \<and>
     actual_y q+y = actual_y p + input_y i \<and> deposit q = deposit p"
-  using assms
-  by (cases i; auto simp: fine_def need_def split: if_splits; arith)
+proof (cases i)
+  case (Buy l)
+  then show ?thesis using assms(3) by blast
+next
+  case (Sell l)
+  then show ?thesis using assms(4) by blast
+next
+  case (Add l)
+  then show ?thesis using assms(5) by blast
+next
+  case (Remove n a b)
+  then show ?thesis using assms(6) by blast
+next
+  case (Pay_Project h)
+  have Q: "q=p\<lparr>project_due := 0, actual_x := actual_x p-project_due p\<rparr>"
+    "x=project_due p" "y=0"
+    using H Pay_Project by (auto split: if_splits)
+  have B: "need p\<le>actual_x p" using F by (simp add: fine_def)
+  have D: "project_due p\<le>actual_x p" using B by (simp add: need_def; arith)
+  have E: "need q+project_due p=need p" using Q by (simp add: need_def algebra_simps)
+  have AX: "actual_x q+x=actual_x p" using Q D by simp
+  have BQ: "need q\<le>actual_x q" using E AX Q B by arith
+  have V: "fine q" using F Q BQ by (simp add: fine_def; arith)
+  show ?thesis using V AX Q Pay_Project by simp
+next
+  case (Pay_Creator h)
+  have Q: "q=p\<lparr>creator_due := 0, actual_x := actual_x p-creator_due p\<rparr>"
+    "x=creator_due p" "y=0"
+    using H Pay_Creator by (auto split: if_splits)
+  have B: "need p\<le>actual_x p" using F by (simp add: fine_def)
+  have D: "creator_due p\<le>actual_x p" using B by (simp add: need_def; arith)
+  have E: "need q+creator_due p=need p" using Q by (simp add: need_def algebra_simps)
+  have AX: "actual_x q+x=actual_x p" using Q D by simp
+  have BQ: "need q\<le>actual_x q" using E AX Q B by arith
+  have V: "fine q" using F Q BQ by (simp add: fine_def; arith)
+  show ?thesis using V AX Q Pay_Creator by simp
+next
+  case (Send_X n)
+  have Q: "q=p\<lparr>actual_x := actual_x p+n\<rparr>" "x=0" "y=0"
+    "actual_x p+n<limit"
+    using H Send_X by (auto split: if_splits)
+  have V: "fine q" using F Q by (simp add: fine_def need_def; arith)
+  show ?thesis using V Q Send_X by simp
+next
+  case (Send_Y n)
+  have Q: "q=p\<lparr>actual_y := actual_y p+n\<rparr>" "x=0" "y=0"
+    "actual_y p+n<limit"
+    using H Send_Y by (auto split: if_splits)
+  have V: "fine q" using F Q by (simp add: fine_def need_def; arith)
+  show ?thesis using V Q Send_Y by simp
+next
+  case (Burn n)
+  have Q: "q=p\<lparr>circulating := circulating p-n\<rparr>" "x=0" "y=0"
+    using H Burn by (auto split: if_splits)
+  have V: "fine q" using F Q by (simp add: fine_def need_def; arith)
+  show ?thesis using V Q Burn by simp
+qed
 
 
 lemma buy_accounting:
@@ -224,8 +304,20 @@ proof -
   have B: "?n + cuts r ?b \<le> paid_x p"
     using cut_net_bound[OF A] .
   have W: "?w < reserve_y p" using F by (auto simp: fine_def intro: swap_out_strict)
-  show ?thesis using F H B W
-    by (auto simp: buy_def Let_def fine_def need_def cuts_def split: if_splits; arith)
+  have Q: "q=p\<lparr>reserve_x := reserve_x p+?n+cut ?b (lp_rate r),
+       reserve_y := reserve_y p-?w,
+       project_due := project_due p+cut ?b (project_rate r),
+       creator_due := creator_due p+cut ?b (creator_rate r),
+       actual_y := actual_y p-?w\<rparr>" "x=0" "y=?w"
+    using H by (auto simp: buy_def Let_def split: if_splits)
+  have P: "need p\<le>actual_x p" "reserve_y p\<le>actual_y p"
+    using F by (simp_all add: fine_def)
+  have E: "need q=need p+?n+cuts r ?b" using Q by (simp add: need_def cuts_def algebra_simps)
+  have BQ: "need q\<le>actual_x q" using Q E B P(1) by (simp; arith)
+  have YQ: "reserve_y q\<le>actual_y q" using Q P(2) by simp
+  have AY: "actual_y q+y=actual_y p" using Q W P(2) by (simp; arith)
+  have V: "fine q" using F Q W BQ YQ by (simp add: fine_def; arith)
+  show ?thesis using V AY Q by simp
 qed
 
 
@@ -248,8 +340,10 @@ proof -
     using P(1) E W' by (simp add: q_def; arith)
   have Y: "reserve_y q = actual_y p"
     using N P(2) by (simp add: q_def)
-  show ?thesis using F D B W' Y
-    by (auto simp: fine_def q_def; arith)
+  have X: "0<reserve_x q" using D by (simp add: q_def)
+  have Q: "fine q" using F X B Y W' by (simp add: fine_def q_def; arith)
+  have AX: "actual_x q+w=actual_x p" using W' by (simp add: q_def)
+  show ?thesis using Q AX by (simp add: q_def)
 qed
 
 lemma add_transition_accounting:
@@ -271,8 +365,10 @@ proof -
     using P(1) A by (simp add: q_def a_def need_def; arith)
   have Y: "reserve_y q = actual_y q"
     using P(2) B by (simp add: q_def b_def; arith)
-  show ?thesis using F N A' B' X Y
-    by (auto simp: fine_def q_def; arith)
+  have Q: "fine q" using F N X Y by (simp add: fine_def q_def; arith)
+  have AX: "actual_x q+a=actual_x p" using A' by (simp add: q_def)
+  have AY: "actual_y q+b=actual_y p" using B' by (simp add: q_def)
+  show ?thesis using Q AX AY by (simp add: q_def)
 qed
 
 lemma sell_accounting:
@@ -358,19 +454,19 @@ next
   then show ?thesis using remove_accounting[OF assms(1), of r n a b q x y] assms(2) by simp
 next
   case (Pay_Project h)
-  then show ?thesis using assms by (auto simp: fine_def need_def split: if_splits; arith)
+  then show ?thesis using simple_operations_accounting[OF assms] by auto
 next
   case (Pay_Creator h)
-  then show ?thesis using assms by (auto simp: fine_def need_def split: if_splits; arith)
+  then show ?thesis using simple_operations_accounting[OF assms] by auto
 next
   case (Send_X n)
-  then show ?thesis using assms by (auto simp: fine_def need_def split: if_splits; arith)
+  then show ?thesis using simple_operations_accounting[OF assms] by auto
 next
   case (Send_Y n)
-  then show ?thesis using assms by (auto simp: fine_def need_def split: if_splits; arith)
+  then show ?thesis using simple_operations_accounting[OF assms] by auto
 next
   case (Burn n)
-  then show ?thesis using assms by (auto simp: fine_def need_def split: if_splits; arith)
+  then show ?thesis using simple_operations_accounting[OF assms] by auto
 qed
 
 theorem run_fine:

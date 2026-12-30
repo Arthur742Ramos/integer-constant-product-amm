@@ -123,7 +123,16 @@ next
   have H: "reserve_ratio (fst p) (snd p) \<le> reserve_ratio (fst q) (snd q)"
     "reserve_ratio (fst q) (snd q) - reserve_ratio (fst p) (snd p) < 1/real (snd q)"
     using update_ratio[OF more.hyps(1)] by auto
-  show ?case using H more.IH by (auto; linarith)
+  have T: "reserve_ratio (fst q) (snd q) \<le> reserve_ratio (fst t) (snd t)"
+    "reserve_ratio (fst t) (snd t) - reserve_ratio (fst q) (snd q)
+      \<le> sum_list (map (\<lambda>q. 1/real (snd q)) qs)"
+    using more.IH by blast+
+  have L: "reserve_ratio (fst p) (snd p) \<le> reserve_ratio (fst t) (snd t)"
+    by (rule order_trans[OF H(1) T(1)])
+  have U: "reserve_ratio (fst t) (snd t) - reserve_ratio (fst p) (snd p)
+      < 1/real (snd q) + sum_list (map (\<lambda>q. 1/real (snd q)) qs)"
+    using H(2) T(2) by linarith
+  show ?case using L U by simp
 qed
 
 theorem path_ratio_bound:
@@ -134,6 +143,7 @@ theorem path_ratio_bound:
     "us\<noteq>[] \<Longrightarrow> reserve_ratio (fst t) (snd t) - reserve_ratio (fst p) (snd p)
       < sum_list (map (\<lambda>q. 1/real (snd q)) qs)"
   using path_ratio_bound_aux[OF assms] by auto
+
 fun exact_updates :: "(nat \<times> nat) \<Rightarrow> liquidity_update list \<Rightarrow> bool" where
   "exact_updates p [] = True"
 | "exact_updates p (u#us) =
@@ -154,9 +164,22 @@ next
     using update_ratio(1)[OF more.hyps(1)] .
   have B: "reserve_ratio (fst q) (snd q) \<le> reserve_ratio (fst t) (snd t)"
     using path_ratio_bound(1)[OF more.hyps(2)] .
-  show ?case using A B more.IH update_ratio(3)[OF more.hyps(1)] more.hyps(1)
-    by (auto; linarith)
+  have E: "reserve_ratio (fst t) (snd t) = reserve_ratio (fst p) (snd p)
+    \<longleftrightarrow> reserve_ratio (fst q) (snd q) = reserve_ratio (fst p) (snd p) \<and>
+      reserve_ratio (fst t) (snd t) = reserve_ratio (fst q) (snd q)"
+  proof
+    assume "reserve_ratio (fst t) (snd t) = reserve_ratio (fst p) (snd p)"
+    then show "reserve_ratio (fst q) (snd q) = reserve_ratio (fst p) (snd p) \<and>
+      reserve_ratio (fst t) (snd t) = reserve_ratio (fst q) (snd q)"
+      using A B by (metis antisym)
+  next
+    assume "reserve_ratio (fst q) (snd q) = reserve_ratio (fst p) (snd p) \<and>
+      reserve_ratio (fst t) (snd t) = reserve_ratio (fst q) (snd q)"
+    then show "reserve_ratio (fst t) (snd t) = reserve_ratio (fst p) (snd p)" by simp
+  qed
+  show ?case using E more.IH update_ratio(3)[OF more.hyps(1)] more.hyps(1) by simp
 qed
+
 section \<open>Fragmentation bounds\<close>
 
 lemma two_swap_fragmentation:

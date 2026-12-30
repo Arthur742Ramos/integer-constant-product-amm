@@ -42,7 +42,11 @@ proof -
 qed
 
 lemma net_le_paid: "net r n \<le> n"
-  by (auto simp: net_def min_def; arith)
+proof -
+  have "net r n \<le> n-cuts r (net0 r n)" by (simp add: net_def)
+  also have "...\<le>n" by simp
+  finally show ?thesis .
+qed
 
 theorem payout_bounds:
   assumes F: "fine p" and H: "step r i p = Some (q,x,y)"

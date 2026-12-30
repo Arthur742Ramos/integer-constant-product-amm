@@ -13,6 +13,7 @@ definition amm_swap_out :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow
 
 definition amm_ceil :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
   "amm_ceil a b = (a + (b-1)) div b"
+
 lemma amm_swap_out_strict:
   assumes "0 < x" "0 < y"
   shows "amm_swap_out x y n < y"
@@ -196,7 +197,18 @@ lemma amm_add_slack_zero_iff:
   shows "(x+amm_ceil (x*n) s)*s-x*(s+n)=0 \<longleftrightarrow> s dvd (x*n)"
 proof -
   have M: "x*n mod s < s" using assms by simp
-  show ?thesis using assms M by (auto simp: amm_add_slack amm_ceiling_slack_exact dvd_eq_mod_eq_0; arith)
+  have E: "(x+amm_ceil (x*n) s)*s-x*(s+n) =
+      (if x*n mod s=0 then 0 else s-x*n mod s)"
+    using assms by (simp only: amm_add_slack amm_ceiling_slack_exact)
+  show ?thesis
+  proof (cases "x*n mod s=0")
+    case True
+    then show ?thesis by (simp add: E dvd_eq_mod_eq_0)
+  next
+    case False
+    have "0<s-x*n mod s" using M by arith
+    then show ?thesis using False E by (simp add: dvd_eq_mod_eq_0)
+  qed
 qed
 
 lemma amm_remove_slack_zero_iff:

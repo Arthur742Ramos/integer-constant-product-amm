@@ -18,13 +18,49 @@ lemma fine_fits:
   shows "deposit p < limit" "reserve_x p < limit" "reserve_y p < limit"
     "project_due p < limit" "creator_due p < limit" "share_supply p < limit"
     "actual_x p < limit" "actual_y p < limit" "circulating p < limit"
-  using assms by (auto simp: fine_def need_def; arith)+
+proof -
+  from assms have B: "need p\<le>actual_x p" "reserve_y p\<le>actual_y p"
+    "circulating p+locked\<le>share_supply p"
+    "actual_x p<limit" "actual_y p<limit" "share_supply p<limit"
+    by (simp_all add: fine_def)
+  show "deposit p < limit" "reserve_x p < limit"
+    "project_due p < limit" "creator_due p < limit"
+    using B(1,4) unfolding need_def by arith+
+  show "reserve_y p < limit" using B(2,5) by arith
+  show "share_supply p < limit" "actual_x p < limit" "actual_y p < limit"
+    by (rule B)+
+  show "circulating p < limit" using B(3,6) by arith
+qed
 
 lemma payout_fits:
   assumes F: "fine p" and H: "step r i p = Some (q,x,y)"
   shows "x<limit" "y<limit"
-  using F H step_accounting[OF F H]
-  by (cases i; auto simp: fine_def split: if_splits; arith)+
+proof -
+  have E: "actual_x q+x=actual_x p+input_x i"
+    "actual_y q+y=actual_y p+input_y i"
+    using step_accounting[OF F H] by blast+
+  have X: "actual_x p<limit" "actual_y p<limit" using F by (simp_all add: fine_def)
+  show "x<limit"
+  proof (cases "input_x i=0")
+    case True
+    then show ?thesis using E(1) X(1) by arith
+  next
+    case False
+    then obtain n where I: "i=Send_X n" by (cases i; auto)
+    have "x=0" using H I by (auto split: if_splits)
+    then show ?thesis by simp
+  qed
+  show "y<limit"
+  proof (cases "input_y i=0")
+    case True
+    then show ?thesis using E(2) X(2) by arith
+  next
+    case False
+    then obtain n where I: "i=Send_Y n" by (cases i; auto)
+    have "y=0" using H I by (auto split: if_splits)
+    then show ?thesis by simp
+  qed
+qed
 
 lemma bounded_fee_numerator:
   fixes n r :: nat

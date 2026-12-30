@@ -157,7 +157,18 @@ fun swap_factors :: "nat \<Rightarrow> nat list \<Rightarrow> (nat \<times> nat)
 lemma redeem_factors_valid:
   assumes "sum_list ns < s"
   shows "list_all valid_factor (redeem_factors s ns)"
-  using assms by (induction ns arbitrary: s; auto simp: valid_factor_def; arith)
+  using assms
+proof (induction ns arbitrary: s)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons n ns)
+  have L: "sum_list ns < s-n" "n<s" using Cons.prems by simp_all
+  have V: "valid_factor (s-n,s)" using L(2) by (simp add: valid_factor_def)
+  have R: "list_all valid_factor (redeem_factors (s-n) ns)"
+    by (rule Cons.IH[OF L(1)])
+  show ?case using V R by simp
+qed
 
 lemma swap_factors_valid:
   assumes "0<x"
@@ -233,9 +244,23 @@ theorem finite_split_redemption_error:
   assumes "sum_list ns<s" "ns\<noteq>[]"
   shows "0\<le>real (redeem_residual r s ns)-real r*real (s-sum_list ns)/real s"
     "real (redeem_residual r s ns)-real r*real (s-sum_list ns)/real s < real (length ns)"
-  using rounded_chain_error[OF redeem_factors_valid[OF assms(1)], of r]
-    redeem_factor_product[OF assms(1)] redeem_chain[OF assms(1), of r] assms(2)
-  by (cases ns; simp_all add: algebra_simps)+
+proof -
+  have V: "list_all valid_factor (redeem_factors s ns)" by (rule redeem_factors_valid[OF assms(1)])
+  have C: "redeem_residual r s ns=rounded_chain (redeem_factors s ns) r"
+    by (rule redeem_chain[OF assms(1)])
+  have P: "prod_list (map contract_factor (redeem_factors s ns))=real (s-sum_list ns)/real s"
+    by (rule redeem_factor_product[OF assms(1)])
+  have N: "redeem_factors s ns\<noteq>[]" using assms(2) by (cases ns; simp_all)
+  have H: "0\<le>real (rounded_chain (redeem_factors s ns) r)
+       - real r*prod_list (map contract_factor (redeem_factors s ns))"
+    "real (rounded_chain (redeem_factors s ns) r)
+       - real r*prod_list (map contract_factor (redeem_factors s ns))
+       < real (length (redeem_factors s ns))"
+    using rounded_chain_error[OF V, of r] N by blast+
+  show "0\<le>real (redeem_residual r s ns)-real r*real (s-sum_list ns)/real s"
+    "real (redeem_residual r s ns)-real r*real (s-sum_list ns)/real s < real (length ns)"
+    using H by (simp_all only: C[symmetric] P length_redeem_factors times_divide_eq_right)
+qed
 
 theorem finite_split_swap_error:
   assumes X: "0<x" "ns\<noteq>[]"
@@ -246,10 +271,16 @@ proof -
   have C: "swap_residual x y ns=rounded_chain (swap_factors x ns) y" by (rule swap_chain[OF X(1)])
   have P: "prod_list (map contract_factor (swap_factors x ns))=real x/real (x+sum_list ns)"
     by (rule swap_factor_product[OF X(1)])
+  have N: "swap_factors x ns\<noteq>[]" using X(2) by (cases ns; simp_all)
+  have H: "0\<le>real (rounded_chain (swap_factors x ns) y)
+       - real y*prod_list (map contract_factor (swap_factors x ns))"
+    "real (rounded_chain (swap_factors x ns) y)
+       - real y*prod_list (map contract_factor (swap_factors x ns))
+       < real (length (swap_factors x ns))"
+    using rounded_chain_error[OF V, of y] N by blast+
   show "0\<le>real (swap_residual x y ns)-real y*real x/real (x+sum_list ns)"
     "real (swap_residual x y ns)-real y*real x/real (x+sum_list ns) < real (length ns)"
-    using rounded_chain_error[OF V, of y] C P X(2)
-    by (cases ns; simp_all add: algebra_simps)+
+    using H by (simp_all only: C[symmetric] P length_swap_factors times_divide_eq_right)
 qed
 lemma rounded_gap:
   fixes r n d z k :: nat
@@ -384,6 +415,148 @@ next
   have Q: "amm_ceil (r*(n+sum_list ns)) s\<le>?c+amm_ceil ((r+?c)*sum_list ns) (s+n)"
     by (rule two_mint_fragmentation[OF Cons.prems])
   show ?case using IH Q by (simp add: Let_def; arith)
+qed
+
+subsection \<open>A strict fragmentation example\<close>
+
+text \<open>For initial reserves one and three, a pair of unit inputs
+pays one output unit in total, whereas the unsplit input of two
+pays two output units. The pool needs no fee to exhibit this difference.\<close>
+
+lemma unit_swap_fragmentation_example:
+  "amm_swap_out 1 3 2 = 2"
+  "3 - swap_residual 1 3 [1,1] = 1"
+proof -
+  have N: "(1::nat)+1=2" by simp
+  have M: "(3::nat)-1=2" by simp
+  have E: "(2::nat)+1=3" by simp
+  have Z: "(2::nat)-0=2" by simp
+  have A: "amm_swap_out 1 3 1=1"
+    unfolding amm_swap_out_def by (simp only: N mult_1_right; simp)
+  have B: "amm_swap_out 2 2 1=0"
+    by (simp add: amm_swap_out_def)
+  show "amm_swap_out 1 3 2 = 2" by (simp add: amm_swap_out_def)
+  show "3 - swap_residual 1 3 [1,1] = 1"
+    by (simp only: swap_residual.simps A B N M E Z; simp)
+qed
+
+subsection \<open>Sharpness of the integer shortfall bound\<close>
+
+lemma zero_unit_swap_path:
+  fixes x y :: nat
+  assumes "y\<le>x"
+  shows "swap_residual x y (replicate n 1)=y"
+  using assms
+proof (induction n arbitrary: x)
+  case 0
+  then show ?case by simp
+next
+  case (Suc n)
+  have Z: "amm_swap_out x y 1=0"
+    using Suc.prems by (simp add: amm_swap_out_def div_eq_0_iff)
+  have P: "y\<le>x+1" using Suc.prems by simp
+  show ?case using Suc.IH[OF P] by (simp only: replicate_Suc swap_residual.simps Z diff_zero)
+qed
+
+lemma square_div_successor:
+  fixes n :: nat
+  assumes "0<n"
+  shows "n*n div (n+1)=n-1"
+proof -
+  have E: "n*n=(n-1)*(n+1)+1" using assms
+    by (cases n; simp add: algebra_simps)
+  hence A: "(n-1)*(n+1)\<le>n*n" by simp
+  have L: "n-1\<le>n*n div (n+1)"
+    using A by (simp add: less_eq_div_iff_mult_less_eq)
+  have B: "n*n<n*(n+1)" using assms by (simp add: add_mult_distrib2)
+  have U: "n*n div (n+1)<n"
+    using B by (simp add: div_less_iff_less_mult mult.commute)
+  show ?thesis using L U by arith
+qed
+theorem finite_split_swap_shortfall_sharp:
+  fixes n :: nat
+  assumes "0<n"
+  shows "amm_swap_out (n*n) (n*n) (sum_list (replicate n 1)) -
+      (n*n-swap_residual (n*n) (n*n) (replicate n 1)) = n-1"
+proof -
+  have R: "swap_residual (n*n) (n*n) (replicate n 1)=n*n"
+    by (rule zero_unit_swap_path; simp)
+  have S: "sum_list (replicate n (1::nat))=n" by (induction n; simp)
+  have E: "n*n+n=(n+1)*n" by (simp add: algebra_simps)
+  have NZ: "n\<noteq>0" using assms by simp
+  have Q: "amm_swap_out (n*n) (n*n) n=(n*n) div (n+1)"
+    by (simp only: amm_swap_out_def E div_mult_mult2[OF NZ])
+  show ?thesis using square_div_successor[OF assms]
+    by (simp only: S R Q diff_self diff_zero)
+qed
+
+lemma unit_redemption_path:
+  fixes r s :: nat
+  assumes "n<s" "s\<le>r" "r+n\<le>2*s"
+  shows "redeem_residual r s (replicate n 1)=r-n"
+  using assms
+proof (induction n arbitrary: r s)
+  case 0
+  then show ?case by simp
+next
+  case (Suc n)
+  have P: "0<s" "1\<le>s" "1\<le>r" "r<2*s" using Suc.prems by arith+
+  have L: "1\<le>r div s"
+    using Suc.prems(2) P(1) by (simp add: less_eq_div_iff_mult_less_eq)
+  have U: "r div s<2" using P(1,4) by (simp add: div_less_iff_less_mult mult.commute)
+  have E: "r div s=1" using L U by arith
+  have A: "n<s-1" "s-1\<le>r-1" "r-1+n\<le>2*(s-1)"
+    using Suc.prems P by arith+
+  have I: "redeem_residual (r-1) (s-1) (replicate n 1)=r-1-n"
+    by (rule Suc.IH[OF A])
+  show ?case using I E by (simp add: diff_diff_left)
+qed
+
+theorem finite_split_redemption_shortfall_sharp:
+  fixes n :: nat
+  assumes N: "0<n"
+  defines "k\<equiv>n+1000"
+  defines "s\<equiv>n*k"
+  defines "r\<equiv>(2*n-1)*k"
+  shows "r*sum_list (replicate n 1) div s -
+      (r-redeem_residual r s (replicate n 1)) = n-1"
+    "1000\<le>s-n"
+proof -
+  have K: "n\<le>k" "1<k" "1000\<le>k-1" unfolding k_def using N by arith+
+  have A: "n<s" unfolding s_def using N K(2) by simp
+  have NN: "n\<le>2*n-1" using N by arith
+  have B: "s\<le>r" unfolding s_def r_def
+    by (rule mult_right_mono[OF NN]; simp)
+  have E: "r+k=2*s"
+  proof -
+    have "2*n-1+1=2*n" using N by simp
+    hence "(2*n-1+1)*k=(2*n)*k" by (rule arg_cong)
+    thus ?thesis unfolding r_def s_def
+      by (simp only: add_mult_distrib mult_1_left mult.assoc)
+  qed
+  have C: "r+n\<le>2*s" using E K(1) by arith
+  have R: "redeem_residual r s (replicate n 1)=r-n"
+    by (rule unit_redemption_path[OF A B C])
+  have L: "n\<le>r" using A B by arith
+  have S: "sum_list (replicate n (1::nat))=n" by (induction n; simp)
+  have T: "r*n div s=2*n-1"
+    unfolding r_def s_def using N K(2) by (simp add: mult.assoc mult.commute mult.left_commute)
+  show "r*sum_list (replicate n 1) div s -
+      (r-redeem_residual r s (replicate n 1)) = n-1"
+  proof -
+    have D: "r-(r-n)=n" using L by simp
+    have G: "(2*n-1)-n=n-1" by arith
+    show ?thesis by (simp only: R T S D G)
+  qed
+  have "s-n=n*(k-1)" unfolding s_def by (simp add: diff_mult_distrib2)
+  also have "...\<ge>1000"
+  proof -
+    have NN: "1\<le>n" using N by simp
+    have "1*1000\<le>n*(k-1)" using NN K(3)
+      by (intro mult_le_mono; simp_all)
+    then show ?thesis by simp
+  qed
+  finally show "1000\<le>s-n" .
 qed
 
 end
